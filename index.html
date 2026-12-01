@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pressure Keys Helper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0b0b;
+    --panel: #151515;
+    --line: #2c2c2c;
+    --ink: #f1ede4;
+    --dim: #6d6a64;
+    --row1: #c8ff00;   /* resting  = top row    */
+    --row2: #00d9ff;   /* pressing = middle row */
+    --row3: #ff2e4d;   /* hard     = bottom row */
+    --head: 'Archivo Black', 'Arial Black', Impact, sans-serif;
+    --mono: 'JetBrains Mono', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink); font-family: var(--mono);
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+
+  /* ---------- top bar ---------- */
+  header {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 3px solid var(--ink);
+  }
+  header h1 {
+    font-family: var(--head); font-size: 22px; margin: 0; letter-spacing: 1px;
+    text-transform: uppercase; transform: skewX(-8deg);
+  }
+  header h1 span { background: var(--row1); color: #000; padding: 0 6px; }
+  #status { font-size: 13px; color: var(--dim); text-transform: uppercase; flex: 1; min-width: 160px; }
+  #status.ok { color: var(--row1); }
+  #status.bad { color: var(--row3); }
+  button {
+    font-family: var(--head); font-size: 14px; text-transform: uppercase; letter-spacing: 1px;
+    background: var(--ink); color: #000; border: 0; padding: 9px 16px; cursor: pointer;
+    box-shadow: 4px 4px 0 var(--row1);
+  }
+  button:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--row1); }
+  button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--row1); }
+  button.ghost { background: transparent; color: var(--ink); border: 2px solid var(--ink); box-shadow: none; }
+
+  /* ---------- top half: what you can type ---------- */
+  #hands {
+    flex: 0 0 auto; min-height: 52vh; display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    border-bottom: 3px solid var(--ink);
+  }
+  .hand { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .hand + .hand { border-left: 3px solid var(--ink); }
+  .handTop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .handName { font-family: var(--head); font-size: 15px; letter-spacing: 2px; color: var(--dim); }
+  .state {
+    font-family: var(--head); font-size: 20px; text-transform: uppercase; padding: 2px 10px;
+    background: var(--line); color: var(--dim); transform: skewX(-8deg);
+  }
+  .r1 .state { background: var(--row1); color: #000; }
+  .r2 .state { background: var(--row2); color: #000; }
+  .r3 .state { background: var(--row3); color: #000; }
+
+  /* the 5 keys you can type right now */
+  .keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; min-height: 90px; }
+  .key {
+    border: 3px solid var(--line); background: var(--panel); position: relative;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--head); font-size: clamp(30px, 6vw, 72px); color: var(--dim);
+    transition: background .08s, transform .08s;
+  }
+  .key small {
+    position: absolute; top: 4px; left: 6px; font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .key.word { font-size: clamp(14px, 2vw, 22px); }
+  .r1 .key { border-color: var(--row1); color: var(--ink); }
+  .r2 .key { border-color: var(--row2); color: var(--ink); }
+  .r3 .key { border-color: var(--row3); color: var(--ink); }
+  .key.touched { transform: translateY(3px); color: #000; }
+  .r1 .key.touched { background: var(--row1); }
+  .r2 .key.touched { background: var(--row2); }
+  .r3 .key.touched { background: var(--row3); }
+  .r0 .key.touched { background: var(--dim); }
+
+  /* all 3 rows, small, current one lit */
+  .rows { display: grid; gap: 3px; font-size: 13px; }
+  .rowLine { display: grid; grid-template-columns: 92px repeat(5, 1fr); gap: 3px; color: var(--dim); }
+  .rowLine span { padding: 2px 4px; border: 1px solid var(--line); text-align: center; text-transform: uppercase; }
+  .rowLine span:first-child { text-align: left; border: 0; }
+  .r1 .rowLine.n1 span, .r2 .rowLine.n2 span, .r3 .rowLine.n3 span { color: var(--ink); border-color: var(--ink); }
+
+  /* pressure meter */
+  .meter { position: relative; height: 26px; border: 2px solid var(--ink); background: var(--panel); }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--dim); transition: width .08s linear; }
+  .r1 .fill { background: var(--row1); }
+  .r2 .fill { background: var(--row2); }
+  .r3 .fill { background: var(--row3); }
+  .mark { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--ink); }
+  .mark b { position: absolute; top: 100%; left: -20px; width: 44px; text-align: center; font-size: 10px; font-weight: 500; color: var(--dim); }
+  .num { position: absolute; right: 8px; top: 2px; font-weight: 800; font-size: 15px; mix-blend-mode: difference; color: #fff; }
+  .meterWrap { padding-bottom: 14px; }
+
+  /* ---------- bottom half: type here ---------- */
+  #typing { flex: 1 0 280px; display: flex; flex-direction: column; }
+  .typeBar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 2px solid var(--line); flex-wrap: wrap; }
+  .typeBar .label { font-family: var(--head); letter-spacing: 2px; font-size: 14px; }
+  #lastKey { font-size: 13px; color: var(--dim); flex: 1; }
+  #lastKey b { color: var(--ink); font-size: 18px; background: var(--line); padding: 0 8px; margin-left: 6px; }
+  #count { font-size: 12px; color: var(--dim); }
+  textarea {
+    flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 16px;
+    background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 26px; line-height: 1.4;
+    caret-color: var(--row1); min-height: 160px;
+  }
+  textarea::placeholder { color: #3a3833; }
+
+  #help { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #help.show { display: flex; }
+  #help div { max-width: 560px; background: var(--panel); border: 3px solid var(--ink); padding: 20px; font-size: 15px; line-height: 1.5; }
+  #help h2 { font-family: var(--head); margin: 0 0 8px; text-transform: uppercase; }
+  #help ol { padding-left: 20px; }
+
+  @media (max-width: 760px) {
+    #hands { grid-template-columns: 1fr; }
+    .hand + .hand { border-left: 0; border-top: 3px solid var(--ink); }
+    .rowLine { grid-template-columns: 70px repeat(5, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>PRESSURE</span> KEYS</h1>
+  <div id="status">Not connected</div>
+  <button id="connectBtn">Connect board</button>
+  <button id="helpBtn" class="ghost">How</button>
+</header>
+
+<section id="hands"></section>
+
+<section id="typing">
+  <div class="typeBar">
+    <span class="label">TYPE HERE</span>
+    <span id="lastKey">last key:</span>
+    <span id="count">0 chars</span>
+    <button id="copyBtn" class="ghost">Copy</button>
+    <button id="clearBtn" class="ghost">Clear</button>
+  </div>
+  <textarea id="box" placeholder="Your keyboard types here..." autofocus spellcheck="false"></textarea>
+</section>
+
+<div id="help"><div>
+  <h2>How to use</h2>
+  <ol>
+    <li>Put the pressure keyboard code on the MakerPort with MicroBlocks once (open the link, click <b>when started</b>).</li>
+    <li><b>Close the MicroBlocks tab</b> (or click its Connect button and disconnect). Only one page can talk to the board at a time. Your code stays on the board.</li>
+    <li>Here, click <b>Connect board</b> and pick the MakerPort.</li>
+    <li>The top shows the 5 keys each hand will type right now. Press harder or softer and watch them change.</li>
+    <li>Tap a finger pad and the letter lands in the box at the bottom.</li>
+  </ol>
+  <p>Want to see it without the board? Add <b>?demo</b> to the end of this page's address.</p>
+  <button id="helpClose">Got it</button>
+</div></div>
+
+<script>
+// ============================================================
+// WHAT THE PAGE SHOWS (filled in from the board while connected)
+// ============================================================
+const board = {
+  leftRow: 0, rightRow: 0,            // 0 lifted, 1 top, 2 middle, 3 bottom
+  leftSqueeze: 0, rightSqueeze: 0,
+  touchedNow: '000000000000',         // "1" = that touch pad is touched
+  liftedLine: 600, mediumLine: 3500, hardLine: 10100,
+  leftpins: [1, 2, 3, 4, 6], rightpins: [7, 8, 9, 10, 11],
+  upperleft: ['q','w','e','r','t'], middleleft: ['a','s','d','f','g'], lowerleft: ['z','x','c','v','b'],
+  upperright: ['y','u','i','o','p'], middleright: [' ','h','j','k','l'], lowerright: ['n','m',',','.','\n'],
+};
+
+const ROW_WORDS = ['LIFTED · NOTHING', 'RESTING · TOP', 'PRESSING · MIDDLE', 'HARD · BOTTOM'];
+const ROW_NAMES = ['', 'TOP', 'MIDDLE', 'BOTTOM'];
+
+// ============================================================
+// DRAWING
+// ============================================================
+const handsEl = document.getElementById('hands');
+const ui = {};
+
+function buildHand(side) {
+  const el = document.createElement('div');
+  el.className = 'hand r0';
+  el.innerHTML = `
+    <div class="handTop"><span class="handName">${side.toUpperCase()} HAND</span><span class="state"></span></div>
+    <div class="keys">${'<div class="key"><small></small><span></span></div>'.repeat(5)}</div>
+    <div class="rows">
+      <div class="rowLine n1"><span>TOP</span>${'<span></span>'.repeat(5)}</div>
+      <div class="rowLine n2"><span>MIDDLE</span>${'<span></span>'.repeat(5)}</div>
+      <div class="rowLine n3"><span>BOTTOM</span>${'<span></span>'.repeat(5)}</div>
+    </div>
+    <div class="meterWrap"><div class="meter">
+      <div class="fill"></div>
+      <div class="mark m1"><b></b></div><div class="mark m2"><b></b></div><div class="mark m3"><b></b></div>
+      <div class="num">0</div>
+    </div></div>`;
+  handsEl.appendChild(el);
+  ui[side] = {
+    el,
+    state: el.querySelector('.state'),
+    keys: [...el.querySelectorAll('.key')],
+    rowLines: [...el.querySelectorAll('.rowLine')],
+    fill: el.querySelector('.fill'),
+    marks: [...el.querySelectorAll('.mark')],
+    num: el.querySelector('.num'),
+  };
+}
+buildHand('left');
+buildHand('right');
+
+function keyLabel(ch) {
+  if (ch === ' ') return 'SPACE';
+  if (ch === '\n') return 'ENTER';
+  return ch == null ? '' : String(ch).toUpperCase();
+}
+
+function drawHand(side) {
+  const h = ui[side];
+  const row = Number(board[side + 'Row']) || 0;
+  const squeeze = Number(board[side + 'Squeeze']) || 0;
+  const lists = side === 'left'
+    ? [board.upperleft, board.middleleft, board.lowerleft]
+    : [board.upperright, board.middleright, board.lowerright];
+  const pins = side === 'left' ? board.leftpins : board.rightpins;
+  const touched = String(board.touchedNow || '');
+
+  h.el.className = 'hand r' + row;
+  h.state.textContent = ROW_WORDS[row] || '';
+
+  // the 5 big keys = what each finger types right now
+  const active = row > 0 ? lists[row - 1] : [];
+  h.keys.forEach((k, i) => {
+    const ch = row > 0 ? active[i] : null;
+    const label = row > 0 ? keyLabel(ch) : '–';
+    k.querySelector('span').textContent = label;
+    k.querySelector('small').textContent = 'PIN ' + (pins[i] ?? '?');
+    k.classList.toggle('word', label.length > 1);
+    k.classList.toggle('touched', touched[(pins[i] ?? 0) - 1] === '1');
+  });
+
+  // all 3 rows, small
+  h.rowLines.forEach((line, r) => {
+    const cells = line.querySelectorAll('span');
+    lists[r].forEach((ch, i) => { cells[i + 1].textContent = keyLabel(ch); });
+  });
+
+  // pressure meter with the 3 lines
+  const max = Math.max(12000, board.hardLine * 1.2);
+  h.fill.style.width = Math.min(100, (squeeze / max) * 100) + '%';
+  h.num.textContent = squeeze;
+  [board.liftedLine, board.mediumLine, board.hardLine].forEach((v, i) => {
+    h.marks[i].style.left = (v / max) * 100 + '%';
+    h.marks[i].querySelector('b').textContent = v;
+  });
+}
+
+function draw() { drawHand('left'); drawHand('right'); }
+draw();
+
+// ============================================================
+// TYPING BOX
+// ============================================================
+const box = document.getElementById('box');
+const lastKey = document.getElementById('lastKey');
+const countEl = document.getElementById('count');
+try { box.value = localStorage.getItem('pressureKeysText') || ''; } catch (e) {}
+
+function updateCount() {
+  countEl.textContent = box.value.length + ' chars';
+  try { localStorage.setItem('pressureKeysText', box.value); } catch (e) {}
+}
+box.addEventListener('input', (e) => {
+  if (e.data != null) lastKey.innerHTML = 'last key: <b>' + keyLabel(e.data.slice(-1)) + '</b>';
+  else if (e.inputType === 'insertLineBreak') lastKey.innerHTML = 'last key: <b>ENTER</b>';
+  updateCount();
+});
+updateCount();
+
+// keep the cursor in the box so the board's keys always land here
+document.addEventListener('mouseup', (e) => {
+  if (!e.target.closest('button') && !e.target.closest('#help')) box.focus();
+});
+document.getElementById('clearBtn').onclick = () => { box.value = ''; updateCount(); box.focus(); };
+document.getElementById('copyBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText(box.value); setStatus('Copied the text', 'ok'); }
+  catch (e) { box.select(); document.execCommand('copy'); }
+  box.focus();
+};
+const help = document.getElementById('help');
+document.getElementById('helpBtn').onclick = () => help.classList.add('show');
+document.getElementById('helpClose').onclick = () => { help.classList.remove('show'); box.focus(); };
+
+const statusEl = document.getElementById('status');
+function setStatus(text, kind) { statusEl.textContent = text; statusEl.className = kind || ''; }
+
+// ============================================================
+// TALKING TO THE BOARD (MicroBlocks serial messages over USB)
+//   short message: FA, type, id
+//   long message:  FB, type, id, lengthLow, lengthHigh, data...
+// We act like the MicroBlocks editor: ping the board, ask for the
+// variable names, then keep asking for the variables we need.
+// ============================================================
+const MSG_GET_VAR = 0x07, MSG_GET_VAR_NAMES = 0x09, MSG_VAR_VALUE = 21, MSG_PING = 0x1A, MSG_VAR_NAME = 29;
+
+const LIVE = ['leftRow', 'rightRow', 'leftSqueeze', 'rightSqueeze', 'touchedNow'];
+const SETTINGS = ['liftedLine', 'mediumLine', 'hardLine', 'leftpins', 'rightpins',
+  'upperleft', 'middleleft', 'lowerleft', 'upperright', 'middleright', 'lowerright',
+  // names used by the longer version of the keyboard code
+  'leftLiftedLine', 'leftMediumLine', 'leftHardLine'];
+
+const varIdByName = {};
+const varNameById = {};
+let port = null, writer = null, rx = new Uint8Array(0), pollTimer = null, slowTimer = null, lastHeard = 0;
+
+const textDecoder = new TextDecoder();
+
+// Turn a variable value message into a JS value.
+function decodeValue(d) {
+  const type = d[0];
+  if (type === 1) return new DataView(d.buffer, d.byteOffset + 1, 4).getInt32(0, true);
+  if (type === 2) return textDecoder.decode(d.subarray(1));
+  if (type === 3) return d[1] !== 0;
+  if (type === 4) {
+    const count = d[3];
+    const items = [];
+    let p = 4;
+    for (let i = 0; i < count && p < d.length; i++) {
+      const t = d[p++];
+      if (t === 1) { items.push(new DataView(d.buffer, d.byteOffset + p, 4).getInt32(0, true)); p += 4; }
+      else if (t === 2) { const n = d[p++]; items.push(textDecoder.decode(d.subarray(p, p + n))); p += n; }
+      else if (t === 3) { items.push(d[p++] !== 0); }
+      else break; // lists inside lists: not needed here
+    }
+    return items;
+  }
+  return undefined;
+}
+
+function handleMessage(type, id, data) {
+  lastHeard = Date.now();
+  if (type === MSG_VAR_NAME) {
+    const name = textDecoder.decode(data);
+    varIdByName[name] = id;
+    varNameById[id] = name;
+  } else if (type === MSG_VAR_VALUE) {
+    const name = varNameById[id];
+    const value = decodeValue(data);
+    if (name === undefined || value === undefined) return;
+    if (name === 'leftLiftedLine') board.liftedLine = value;
+    else if (name === 'leftMediumLine') board.mediumLine = value;
+    else if (name === 'leftHardLine') board.hardLine = value;
+    else board[name] = value;
+  }
+}
+
+// Split the incoming bytes into messages.
+function onBytes(chunk) {
+  const joined = new Uint8Array(rx.length + chunk.length);
+  joined.set(rx); joined.set(chunk, rx.length);
+  rx = joined;
+  let i = 0;
+  while (i < rx.length) {
+    if (rx[i] === 0xFA) {
+      if (i + 3 > rx.length) break;
+      handleMessage(rx[i + 1], rx[i + 2], new Uint8Array(0));
+      i += 3;
+    } else if (rx[i] === 0xFB) {
+      if (i + 5 > rx.length) break;
+      const n = rx[i + 3] | (rx[i + 4] << 8);
+      if (i + 5 + n > rx.length) break;
+      handleMessage(rx[i + 1], rx[i + 2], rx.slice(i + 5, i + 5 + n));
+      i += 5 + n;
+    } else {
+      i++; // not the start of a message: skip it
+    }
+  }
+  rx = rx.slice(i);
+}
+
+async function send(bytes) {
+  if (!writer) return;
+  try { await writer.write(new Uint8Array(bytes)); } catch (e) { lostBoard(e); }
+}
+
+function askFor(names) {
+  const bytes = [];
+  names.forEach((n) => { if (n in varIdByName) bytes.push(0xFA, MSG_GET_VAR, varIdByName[n]); });
+  if (bytes.length) send(bytes);
+}
+
+async function readLoop() {
+  while (port && port.readable) {
+    const reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) onBytes(value);
+      }
+    } catch (e) {
+      lostBoard(e);
+    } finally {
+      reader.releaseLock();
+    }
+    if (!port) break;
+  }
+}
+
+async function connect() {
+  if (!('serial' in navigator)) {
+    setStatus('This browser cannot talk to the board. Open this page in Chrome or Edge.', 'bad');
+    return;
+  }
+  if (port) { await disconnect(); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    try { await port.setSignals({ dataTerminalReady: true }); } catch (e) {}
+  } catch (e) {
+    port = null;
+    setStatus(String(e.message || e).includes('open')
+      ? 'The board is busy. Close the MicroBlocks tab first, then try again.'
+      : 'No board picked.', 'bad');
+    box.focus();
+    return;
+  }
+  writer = port.writable.getWriter();
+  document.getElementById('connectBtn').textContent = 'Disconnect';
+  setStatus('Connected. Reading the board...', 'ok');
+  readLoop();
+  await send([0xFA, MSG_PING, 0, 0xFA, MSG_GET_VAR_NAMES, 0]);
+
+  // fast: rows, squeeze, touched pads
+  pollTimer = setInterval(() => { askFor(LIVE); draw(); }, 70);
+  // slow: keep the board talking + read the settings and letters
+  slowTimer = setInterval(checkBoard, 1500);
+  setTimeout(checkBoard, 500);
+  box.focus();
+}
+
+function checkBoard() {
+  send([0xFA, MSG_PING, 0]);
+  if (!('leftRow' in varIdByName)) {
+    send([0xFA, MSG_GET_VAR_NAMES, 0]);
+    if (Object.keys(varIdByName).length > 0) {
+      setStatus('Connected, but the pressure keyboard code is not on the board. Load it with MicroBlocks first.', 'bad');
+    }
+    return;
+  }
+  askFor(SETTINGS);
+  if (Date.now() - lastHeard > 4000) setStatus('Connected, but the board is not answering. Unplug and replug it.', 'bad');
+  else setStatus('Connected · live', 'ok');
+}
+
+async function disconnect() {
+  clearInterval(pollTimer); clearInterval(slowTimer);
+  const p = port;
+  port = null;
+  try { writer && writer.releaseLock(); } catch (e) {}
+  writer = null;
+  try { await p.close(); } catch (e) {}
+  document.getElementById('connectBtn').textContent = 'Connect board';
+  setStatus('Not connected');
+}
+
+function lostBoard(e) {
+  if (!port) return;
+  disconnect().then(() => setStatus('Lost the board (unplugged?). Click Connect again.', 'bad'));
+}
+
+document.getElementById('connectBtn').onclick = connect;
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', () => lostBoard());
+}
+
+// ============================================================
+// DEMO: add ?demo to the address to see it move without a board
+// ============================================================
+if (location.search.includes('demo')) {
+  setStatus('Demo mode (no board)', 'ok');
+  let t = 0;
+  const squeezeToRow = (s) => s < board.liftedLine ? 0 : s < board.mediumLine ? 1 : s < board.hardLine ? 2 : 3;
+  setInterval(() => {
+    t += 0.07;
+    board.leftSqueeze = Math.max(0, Math.round(6000 + 5600 * Math.sin(t)));
+    board.rightSqueeze = Math.max(0, Math.round(5000 + 4500 * Math.sin(t * 0.6 + 2)));
+    board.leftRow = squeezeToRow(board.leftSqueeze);
+    board.rightRow = squeezeToRow(board.rightSqueeze);
+    const pads = '000000000000'.split('');
+    pads[Math.floor(t * 3) % 12] = '1';
+    board.touchedNow = pads.join('');
+    draw();
+  }, 70);
+}
+</script>
+</body>
+</html>
