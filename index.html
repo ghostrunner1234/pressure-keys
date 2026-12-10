@@ -103,6 +103,13 @@
   .mark b { position: absolute; top: 100%; left: -20px; width: 44px; text-align: center; font-size: 10px; font-weight: 500; color: var(--dim); }
   .num { position: absolute; right: 8px; top: 2px; font-weight: 800; font-size: 15px; mix-blend-mode: difference; color: #fff; }
   .meterWrap { padding-bottom: 14px; }
+  .padNote {
+    display: none; height: 26px; margin-bottom: 14px; border: 2px dashed var(--line);
+    align-items: center; justify-content: center; font-size: 12px; letter-spacing: 2px; color: var(--dim);
+  }
+  /* one pad mode: the right hand has no meter of its own */
+  body.onePad .hand.right .meterWrap { display: none; }
+  body.onePad .hand.right .padNote { display: flex; }
 
   /* ---------- bottom half: type here ---------- */
   #typing { flex: 1 0 280px; display: flex; flex-direction: column; }
@@ -136,6 +143,7 @@
 <header>
   <h1><span>PRESSURE</span> KEYS</h1>
   <div id="status">Not connected</div>
+  <button id="modeBtn" class="ghost" title="ONE PAD: the left pad picks the row for both hands">One pad</button>
   <button id="connectBtn">Connect board</button>
   <button id="helpBtn" class="ghost">How</button>
 </header>
@@ -160,6 +168,7 @@
     <li><b>Close the MicroBlocks tab</b> (or click its Connect button and disconnect). Only one page can talk to the board at a time. Your code stays on the board.</li>
     <li>Here, click <b>Connect board</b> and pick the MakerPort.</li>
     <li>The top shows the 5 keys each hand will type right now. Press harder or softer and watch them change.</li>
+    <li><b>ONE PAD</b> (the button at the top): the left pressure pad picks the row for both hands. Click it to switch to <b>TWO PADS</b> if each hand has its own pad.</li>
     <li>Tap a finger pad and the letter lands in the box at the bottom.</li>
   </ol>
   <p>Want to see it without the board? Add <b>?demo</b> to the end of this page's address.</p>
@@ -191,9 +200,9 @@ const ui = {};
 
 function buildHand(side) {
   const el = document.createElement('div');
-  el.className = 'hand r0';
+  el.className = 'hand ' + side + ' r0';
   el.innerHTML = `
-    <div class="handTop"><span class="handName">${side.toUpperCase()} HAND</span><span class="state"></span></div>
+    <div class="handTop"><span class="handName"></span><span class="state"></span></div>
     <div class="keys">${'<div class="key"><small></small><span></span></div>'.repeat(5)}</div>
     <div class="rows">
       <div class="rowLine n1"><span>TOP</span>${'<span></span>'.repeat(5)}</div>
@@ -204,11 +213,13 @@ function buildHand(side) {
       <div class="fill"></div>
       <div class="mark m1"><b></b></div><div class="mark m2"><b></b></div><div class="mark m3"><b></b></div>
       <div class="num">0</div>
-    </div></div>`;
+    </div></div>
+    <div class="padNote">ROW PICKED BY THE LEFT PAD</div>`;
   handsEl.appendChild(el);
   ui[side] = {
     el,
     state: el.querySelector('.state'),
+    name: el.querySelector('.handName'),
     keys: [...el.querySelectorAll('.key')],
     rowLines: [...el.querySelectorAll('.rowLine')],
     fill: el.querySelector('.fill'),
@@ -219,6 +230,23 @@ function buildHand(side) {
 buildHand('left');
 buildHand('right');
 
+// ONE PAD = the left pressure pad picks the row for both hands (remembered next time)
+let onePad = true;
+try { onePad = localStorage.getItem('pressureKeysMode') !== 'two'; } catch (e) {}
+const modeBtn = document.getElementById('modeBtn');
+function showMode() {
+  document.body.classList.toggle('onePad', onePad);
+  modeBtn.textContent = onePad ? 'One pad' : 'Two pads';
+  ui.left.name.textContent = onePad ? 'LEFT HAND · PRESSURE PAD' : 'LEFT HAND';
+  ui.right.name.textContent = 'RIGHT HAND';
+}
+modeBtn.onclick = () => {
+  onePad = !onePad;
+  try { localStorage.setItem('pressureKeysMode', onePad ? 'one' : 'two'); } catch (e) {}
+  showMode(); draw();
+};
+showMode();
+
 function keyLabel(ch) {
   if (ch === ' ') return 'SPACE';
   if (ch === '\n') return 'ENTER';
@@ -227,15 +255,17 @@ function keyLabel(ch) {
 
 function drawHand(side) {
   const h = ui[side];
-  const row = Number(board[side + 'Row']) || 0;
-  const squeeze = Number(board[side + 'Squeeze']) || 0;
+  // in ONE PAD mode both hands use the left pad's row
+  const from = onePad ? 'left' : side;
+  const row = Number(board[from + 'Row']) || 0;
+  const squeeze = Number(board[from + 'Squeeze']) || 0;
   const lists = side === 'left'
     ? [board.upperleft, board.middleleft, board.lowerleft]
     : [board.upperright, board.middleright, board.lowerright];
   const pins = side === 'left' ? board.leftpins : board.rightpins;
   const touched = String(board.touchedNow || '');
 
-  h.el.className = 'hand r' + row;
+  h.el.className = 'hand ' + side + ' r' + row;
   h.state.textContent = ROW_WORDS[row] || '';
 
   // the 5 big keys = what each finger types right now
