@@ -13,6 +13,7 @@
     --line: #2c2c2c;
     --ink: #f1ede4;
     --dim: #6d6a64;
+    --row0: #ffb000;   /* lifted   = numbers    */
     --row1: #c8ff00;   /* resting  = top row    */
     --row2: #00d9ff;   /* pressing = middle row */
     --row3: #ff2e4d;   /* hard     = bottom row */
@@ -61,6 +62,7 @@
     font-family: var(--head); font-size: 20px; text-transform: uppercase; padding: 2px 10px;
     background: var(--line); color: var(--dim); transform: skewX(-8deg);
   }
+  .nums.r0 .state { background: var(--row0); color: #000; }
   .r1 .state { background: var(--row1); color: #000; }
   .r2 .state { background: var(--row2); color: #000; }
   .r3 .state { background: var(--row3); color: #000; }
@@ -77,6 +79,7 @@
     position: absolute; top: 4px; left: 6px; font-family: var(--mono); font-size: 11px; color: var(--dim);
   }
   .key.word { font-size: clamp(14px, 2vw, 22px); }
+  .nums.r0 .key { border-color: var(--row0); color: var(--ink); }
   .r1 .key { border-color: var(--row1); color: var(--ink); }
   .r2 .key { border-color: var(--row2); color: var(--ink); }
   .r3 .key { border-color: var(--row3); color: var(--ink); }
@@ -85,13 +88,21 @@
   .r2 .key.touched { background: var(--row2); }
   .r3 .key.touched { background: var(--row3); }
   .r0 .key.touched { background: var(--dim); }
+  .nums.r0 .key.touched { background: var(--row0); }
 
   /* all 3 rows, small, current one lit */
   .rows { display: grid; gap: 3px; font-size: 13px; }
   .rowLine { display: grid; grid-template-columns: 92px repeat(5, 1fr); gap: 3px; color: var(--dim); }
   .rowLine span { padding: 2px 4px; border: 1px solid var(--line); text-align: center; text-transform: uppercase; }
   .rowLine span:first-child { text-align: left; border: 0; }
-  .r1 .rowLine.n1 span, .r2 .rowLine.n2 span, .r3 .rowLine.n3 span { color: var(--ink); border-color: var(--ink); }
+  .nums.r0 .rowLine.n0 span, .r1 .rowLine.n1 span, .r2 .rowLine.n2 span, .r3 .rowLine.n3 span { color: var(--ink); border-color: var(--ink); }
+  .rowLine.n0.none { display: none; }
+  /* LOCKED badge: shows while the right pad has locked the row */
+  .lockTag {
+    display: none; font-family: var(--head); font-size: 14px; letter-spacing: 2px; padding: 2px 8px; color: #000;
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 8px, #bdb8ad 8px 16px);
+  }
+  body.locked .lockTag { display: inline-block; }
 
   /* pressure meter */
   .meter { position: relative; height: 26px; border: 2px solid var(--ink); background: var(--panel); }
@@ -168,6 +179,7 @@
     <li><b>Close the MicroBlocks tab</b> (or click its Connect button and disconnect). Only one page can talk to the board at a time. Your code stays on the board.</li>
     <li>Here, click <b>Connect board</b> and pick the MakerPort.</li>
     <li>The top shows the 5 keys each hand will type right now. Press harder or softer and watch them change.</li>
+    <li><b>Lifted</b> (no pressure) gives numbers 1-9 and DELETE. Tap the <b>right pad</b> to <b>LOCK</b> the row you are on, tap it again to unlock.</li>
     <li><b>ONE PAD</b> (the button at the top): the left pressure pad picks the row for both hands. Click it to switch to <b>TWO PADS</b> if each hand has its own pad.</li>
     <li>Tap a finger pad and the letter lands in the box at the bottom.</li>
   </ol>
@@ -180,16 +192,18 @@
 // WHAT THE PAGE SHOWS (filled in from the board while connected)
 // ============================================================
 const board = {
-  leftRow: 0, rightRow: 0,            // 0 lifted, 1 top, 2 middle, 3 bottom
+  leftRow: 0, rightRow: 0,            // 0 lifted (numbers), 1 top, 2 middle, 3 bottom
+  locked: false,                      // true = the right pad locked the row
   leftSqueeze: 0, rightSqueeze: 0,
   touchedNow: '000000000000',         // "1" = that touch pad is touched
   liftedLine: 600, mediumLine: 3500, hardLine: 10100,
   leftpins: [1, 2, 3, 4, 6], rightpins: [7, 8, 9, 10, 11],
+  numbersleft: ['1','2','3','4','5'], numbersright: ['6','7','8','9','\b'],  // null = older code without numbers
   upperleft: ['q','w','e','r','t'], middleleft: ['a','s','d','f','g'], lowerleft: ['z','x','c','v','b'],
   upperright: ['y','u','i','o','p'], middleright: [' ','h','j','k','l'], lowerright: ['n','m',',','.','\n'],
 };
 
-const ROW_WORDS = ['LIFTED · NOTHING', 'RESTING · TOP', 'PRESSING · MIDDLE', 'HARD · BOTTOM'];
+const ROW_WORDS = ['LIFTED · NUMBERS', 'RESTING · TOP', 'PRESSING · MIDDLE', 'HARD · BOTTOM'];
 const ROW_NAMES = ['', 'TOP', 'MIDDLE', 'BOTTOM'];
 
 // ============================================================
@@ -202,9 +216,10 @@ function buildHand(side) {
   const el = document.createElement('div');
   el.className = 'hand ' + side + ' r0';
   el.innerHTML = `
-    <div class="handTop"><span class="handName"></span><span class="state"></span></div>
+    <div class="handTop"><span class="handName"></span><span class="lockTag">LOCKED</span><span class="state"></span></div>
     <div class="keys">${'<div class="key"><small></small><span></span></div>'.repeat(5)}</div>
     <div class="rows">
+      <div class="rowLine n0"><span>NUMBERS</span>${'<span></span>'.repeat(5)}</div>
       <div class="rowLine n1"><span>TOP</span>${'<span></span>'.repeat(5)}</div>
       <div class="rowLine n2"><span>MIDDLE</span>${'<span></span>'.repeat(5)}</div>
       <div class="rowLine n3"><span>BOTTOM</span>${'<span></span>'.repeat(5)}</div>
@@ -250,6 +265,7 @@ showMode();
 function keyLabel(ch) {
   if (ch === ' ') return 'SPACE';
   if (ch === '\n') return 'ENTER';
+  if (ch === '\b') return 'DELETE';
   return ch == null ? '' : String(ch).toUpperCase();
 }
 
@@ -260,19 +276,20 @@ function drawHand(side) {
   const row = Number(board[from + 'Row']) || 0;
   const squeeze = Number(board[from + 'Squeeze']) || 0;
   const lists = side === 'left'
-    ? [board.upperleft, board.middleleft, board.lowerleft]
-    : [board.upperright, board.middleright, board.lowerright];
+    ? [board.numbersleft, board.upperleft, board.middleleft, board.lowerleft]
+    : [board.numbersright, board.upperright, board.middleright, board.lowerright];
+  const hasNumbers = Array.isArray(lists[0]);
   const pins = side === 'left' ? board.leftpins : board.rightpins;
   const touched = String(board.touchedNow || '');
 
-  h.el.className = 'hand ' + side + ' r' + row;
-  h.state.textContent = ROW_WORDS[row] || '';
+  h.el.className = 'hand ' + side + ' r' + row + (hasNumbers ? ' nums' : '');
+  h.state.textContent = (row === 0 && !hasNumbers) ? 'LIFTED · NOTHING' : (ROW_WORDS[row] || '');
 
   // the 5 big keys = what each finger types right now
-  const active = row > 0 ? lists[row - 1] : [];
+  const active = lists[row] || [];
   h.keys.forEach((k, i) => {
-    const ch = row > 0 ? active[i] : null;
-    const label = row > 0 ? keyLabel(ch) : '–';
+    const ch = lists[row] ? active[i] : null;
+    const label = lists[row] ? keyLabel(ch) : '–';
     k.querySelector('span').textContent = label;
     k.querySelector('small').textContent = 'PIN ' + (pins[i] ?? '?');
     k.classList.toggle('word', label.length > 1);
@@ -282,7 +299,8 @@ function drawHand(side) {
   // all 3 rows, small
   h.rowLines.forEach((line, r) => {
     const cells = line.querySelectorAll('span');
-    lists[r].forEach((ch, i) => { cells[i + 1].textContent = keyLabel(ch); });
+    line.classList.toggle('none', !lists[r]);
+    (lists[r] || []).forEach((ch, i) => { cells[i + 1].textContent = keyLabel(ch); });
   });
 
   // pressure meter with the 3 lines
@@ -295,7 +313,10 @@ function drawHand(side) {
   });
 }
 
-function draw() { drawHand('left'); drawHand('right'); }
+function draw() {
+  document.body.classList.toggle('locked', board.locked === true);
+  drawHand('left'); drawHand('right');
+}
 draw();
 
 // ============================================================
@@ -313,6 +334,7 @@ function updateCount() {
 box.addEventListener('input', (e) => {
   if (e.data != null) lastKey.innerHTML = 'last key: <b>' + keyLabel(e.data.slice(-1)) + '</b>';
   else if (e.inputType === 'insertLineBreak') lastKey.innerHTML = 'last key: <b>ENTER</b>';
+  else if (e.inputType === 'deleteContentBackward') lastKey.innerHTML = 'last key: <b>DELETE</b>';
   updateCount();
 });
 updateCount();
@@ -343,8 +365,9 @@ function setStatus(text, kind) { statusEl.textContent = text; statusEl.className
 // ============================================================
 const MSG_GET_VAR = 0x07, MSG_GET_VAR_NAMES = 0x09, MSG_VAR_VALUE = 21, MSG_PING = 0x1A, MSG_VAR_NAME = 29;
 
-const LIVE = ['leftRow', 'rightRow', 'leftSqueeze', 'rightSqueeze', 'touchedNow'];
+const LIVE = ['leftRow', 'rightRow', 'leftSqueeze', 'rightSqueeze', 'touchedNow', 'locked'];
 const SETTINGS = ['liftedLine', 'mediumLine', 'hardLine', 'leftpins', 'rightpins',
+  'numbersleft', 'numbersright',
   'upperleft', 'middleleft', 'lowerleft', 'upperright', 'middleright', 'lowerright',
   // names used by the longer version of the keyboard code
   'leftLiftedLine', 'leftMediumLine', 'leftHardLine'];
@@ -488,6 +511,9 @@ function checkBoard() {
     }
     return;
   }
+  // older keyboard code: no numbers row and no lock
+  if (!('numbersleft' in varIdByName)) { board.numbersleft = null; board.numbersright = null; }
+  if (!('locked' in varIdByName)) board.locked = false;
   askFor(SETTINGS);
   if (Date.now() - lastHeard > 4000) setStatus('Connected, but the board is not answering. Unplug and replug it.', 'bad');
   else setStatus('Connected · live', 'ok');
@@ -525,7 +551,8 @@ if (location.search.includes('demo')) {
     t += 0.07;
     board.leftSqueeze = Math.max(0, Math.round(6000 + 5600 * Math.sin(t)));
     board.rightSqueeze = Math.max(0, Math.round(5000 + 4500 * Math.sin(t * 0.6 + 2)));
-    board.leftRow = squeezeToRow(board.leftSqueeze);
+    board.locked = Math.floor(t / 5) % 3 === 2;
+    if (!board.locked) board.leftRow = squeezeToRow(board.leftSqueeze);
     board.rightRow = squeezeToRow(board.rightSqueeze);
     const pads = '000000000000'.split('');
     pads[Math.floor(t * 3) % 12] = '1';
