@@ -154,6 +154,7 @@
 <header>
   <h1><span>PRESSURE</span> KEYS</h1>
   <div id="status">Not connected</div>
+  <button id="easyBtn" class="ghost" title="A small window that stays on top of every tab and app">Easy viewing</button>
   <button id="modeBtn" class="ghost" title="ONE PAD: the left pad picks the row for both hands">One pad</button>
   <button id="connectBtn">Connect board</button>
   <button id="helpBtn" class="ghost">How</button>
@@ -180,6 +181,7 @@
     <li>Here, click <b>Connect board</b> and pick the MakerPort.</li>
     <li>The top shows the 5 keys each hand will type right now. Press harder or softer and watch them change.</li>
     <li><b>Lifted</b> (no pressure) gives numbers 1-9 and DELETE. Tap the <b>right pad</b> to <b>LOCK</b> the row you are on, tap it again to unlock.</li>
+    <li><b>EASY VIEWING</b> opens a small window that stays on top while you use other tabs and apps. Drag it to the side and resize it. Click <b>SET</b> in it to change the size, layout and what it shows.</li>
     <li><b>ONE PAD</b> (the button at the top): the left pressure pad picks the row for both hands. Click it to switch to <b>TWO PADS</b> if each hand has its own pad.</li>
     <li>Tap a finger pad and the letter lands in the box at the bottom.</li>
   </ol>
@@ -202,6 +204,9 @@ const board = {
   upperleft: ['q','w','e','r','t'], middleleft: ['a','s','d','f','g'], lowerleft: ['z','x','c','v','b'],
   upperright: ['y','u','i','o','p'], middleright: [' ','h','j','k','l'], lowerright: ['n','m',',','.','\n'],
 };
+
+// the EASY VIEWING window (see below), null while it is closed
+let miniWin = null, mini = null;
 
 const ROW_WORDS = ['LIFTED · NUMBERS', 'RESTING · TOP', 'PRESSING · MIDDLE', 'HARD · BOTTOM'];
 const ROW_NAMES = ['', 'TOP', 'MIDDLE', 'BOTTOM'];
@@ -316,6 +321,7 @@ function drawHand(side) {
 function draw() {
   document.body.classList.toggle('locked', board.locked === true);
   drawHand('left'); drawHand('right');
+  drawMini();
 }
 draw();
 
@@ -494,12 +500,25 @@ async function connect() {
   readLoop();
   await send([0xFA, MSG_PING, 0, 0xFA, MSG_GET_VAR_NAMES, 0]);
 
-  // fast: rows, squeeze, touched pads
-  pollTimer = setInterval(() => { askFor(LIVE); draw(); }, 70);
-  // slow: keep the board talking + read the settings and letters
-  slowTimer = setInterval(checkBoard, 1500);
+  startTimers();
   setTimeout(checkBoard, 500);
   box.focus();
+}
+
+// Browsers slow down timers in hidden tabs. When EASY VIEWING is open we run
+// the timers inside that window instead: it is always visible, so it stays fast.
+let timerHost = window;
+function startTimers() {
+  stopTimers();
+  timerHost = (miniWin && !miniWin.closed) ? miniWin : window;
+  // fast: rows, squeeze, touched pads
+  pollTimer = timerHost.setInterval(() => { askFor(LIVE); draw(); }, 70);
+  // slow: keep the board talking + read the settings and letters
+  slowTimer = timerHost.setInterval(checkBoard, 1500);
+}
+function stopTimers() {
+  try { timerHost.clearInterval(pollTimer); timerHost.clearInterval(slowTimer); } catch (e) {}
+  pollTimer = null; slowTimer = null;
 }
 
 function checkBoard() {
@@ -520,7 +539,7 @@ function checkBoard() {
 }
 
 async function disconnect() {
-  clearInterval(pollTimer); clearInterval(slowTimer);
+  stopTimers();
   const p = port;
   port = null;
   try { writer && writer.releaseLock(); } catch (e) {}
@@ -539,6 +558,207 @@ document.getElementById('connectBtn').onclick = connect;
 if ('serial' in navigator) {
   navigator.serial.addEventListener('disconnect', () => lostBoard());
 }
+
+// ============================================================
+// EASY VIEWING: a small always-on-top window (Chrome / Edge
+// "picture-in-picture"). Shows the keys you will type right now
+// and, if you want, every row. Settings are remembered.
+// ============================================================
+const easy = { size: 'm', layout: 'side', rows: true, bar: true };
+try { Object.assign(easy, JSON.parse(localStorage.getItem('pressureKeysEasy') || '{}')); } catch (e) {}
+function saveEasy() { try { localStorage.setItem('pressureKeysEasy', JSON.stringify(easy)); } catch (e) {} }
+
+const MINI_CSS = `
+  :root { --bg:#0b0b0b; --panel:#151515; --line:#2c2c2c; --ink:#f1ede4; --dim:#6d6a64;
+    --row0:#ffb000; --row1:#c8ff00; --row2:#00d9ff; --row3:#ff2e4d;
+    --head:'Archivo Black','Arial Black',Impact,sans-serif; --mono:'JetBrains Mono',Consolas,monospace; --k:1; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--mono); overflow: hidden; }
+  #mini { height: 100%; display: flex; flex-direction: column; gap: calc(6px * var(--k)); padding: calc(8px * var(--k)); }
+  #mini.s { --k: .75; } #mini.m { --k: 1; } #mini.l { --k: 1.35; }
+  .mtop { display: flex; align-items: center; flex-wrap: wrap; gap: calc(4px * var(--k)) calc(8px * var(--k)); }
+  .mstate { font-family: var(--head); font-size: calc(15px * var(--k)); text-transform: uppercase; padding: 1px 8px;
+    background: var(--line); color: var(--dim); transform: skewX(-8deg); white-space: nowrap; }
+  .mlock { display: none; font-family: var(--head); font-size: calc(12px * var(--k)); letter-spacing: 1px; padding: 1px 6px; color: #000;
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 6px, #bdb8ad 6px 12px); }
+  #mini.locked .mlock { display: inline-block; }
+  .msq { margin-left: auto; font-weight: 800; font-size: calc(13px * var(--k)); color: var(--dim); }
+  .mtop button { font-family: var(--head); font-size: calc(11px * var(--k)); letter-spacing: 1px; background: transparent; color: var(--ink);
+    border: 2px solid var(--ink); padding: 1px 6px; cursor: pointer; }
+  .mbar { height: calc(8px * var(--k)); border: 1px solid var(--ink); background: var(--panel); position: relative; flex: 0 0 auto; }
+  .mfill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--dim); }
+  #mini.nobar .mbar, #mini.nobar .msq { display: none; }
+  .mhands { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: calc(8px * var(--k)); min-height: 0; }
+  #mini.stack .mhands { grid-template-columns: 1fr; }
+  .mhand { display: flex; flex-direction: column; gap: calc(4px * var(--k)); min-height: 0; }
+  .mkeys { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: calc(4px * var(--k)); min-height: calc(34px * var(--k)); }
+  .mkey { border: 2px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center;
+    font-family: var(--head); font-size: calc(26px * var(--k)); color: var(--dim); overflow: hidden; }
+  .mkey.word { font-size: calc(10px * var(--k)); }
+  .mrows { display: grid; gap: 2px; font-size: calc(10px * var(--k)); }
+  #mini.norows .mrows { display: none; }
+  .mrow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; color: var(--dim); }
+  .mrow span { border: 1px solid var(--line); text-align: center; padding: 0 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+  .mrow.none { display: none; }
+  /* colors for the row you are on */
+  .nums.r0 .mkey { border-color: var(--row0); color: var(--ink); }
+  .r1 .mkey { border-color: var(--row1); color: var(--ink); }
+  .r2 .mkey { border-color: var(--row2); color: var(--ink); }
+  .r3 .mkey { border-color: var(--row3); color: var(--ink); }
+  .nums.r0 .mkey.on { background: var(--row0); color: #000; } .r1 .mkey.on { background: var(--row1); color: #000; }
+  .r2 .mkey.on { background: var(--row2); color: #000; } .r3 .mkey.on { background: var(--row3); color: #000; }
+  .nums.r0 .mrow.n0 span { color: #000; background: var(--row0); border-color: var(--row0); }
+  .r1 .mrow.n1 span { color: #000; background: var(--row1); border-color: var(--row1); }
+  .r2 .mrow.n2 span { color: #000; background: var(--row2); border-color: var(--row2); }
+  .r3 .mrow.n3 span { color: #000; background: var(--row3); border-color: var(--row3); }
+  #mini.r0n .mstate { background: var(--row0); color: #000; } #mini.r1 .mstate { background: var(--row1); color: #000; }
+  #mini.r2 .mstate { background: var(--row2); color: #000; } #mini.r3 .mstate { background: var(--row3); color: #000; }
+  #mini.r0n .mfill { background: var(--row0); } #mini.r1 .mfill { background: var(--row1); }
+  #mini.r2 .mfill { background: var(--row2); } #mini.r3 .mfill { background: var(--row3); }
+  /* settings strip */
+  .mset { display: none; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: calc(11px * var(--k));
+    border-top: 2px solid var(--ink); padding-top: 6px; }
+  #mini.setting .mset { display: flex; }
+  .mset label { color: var(--dim); letter-spacing: 1px; }
+  .mset button { font-family: var(--head); font-size: calc(11px * var(--k)); background: transparent; color: var(--ink);
+    border: 2px solid var(--line); padding: 1px 6px; cursor: pointer; text-transform: uppercase; }
+  .mset button.pick { background: var(--ink); color: #000; border-color: var(--ink); }
+`;
+
+const EASY_SIZES = { s: [340, 150], m: [460, 200], l: [620, 270] };
+
+function easyWindowSize() {
+  let [w, h] = EASY_SIZES[easy.size] || EASY_SIZES.m;
+  const k = { s: .75, m: 1, l: 1.35 }[easy.size] || 1;
+  if (easy.layout === 'stack') { w = Math.round(w * 0.6); h = Math.round(h * 1.7); }
+  if (easy.rows) h += Math.round((easy.layout === 'stack' ? 120 : 62) * k);
+  return [w, h];
+}
+
+function buildMini(doc) {
+  const fonts = doc.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = 'https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@500;800&display=swap';
+  doc.head.appendChild(fonts);
+  const style = doc.createElement('style');
+  style.textContent = MINI_CSS;
+  doc.head.appendChild(style);
+  doc.title = 'Pressure Keys';
+  const handHtml = (side) => '<div class="mhand ' + side + '"><div class="mkeys">' + '<div class="mkey"></div>'.repeat(5) + '</div>'
+    + '<div class="mrows">' + [0, 1, 2, 3].map((r) => '<div class="mrow n' + r + '">' + '<span></span>'.repeat(5) + '</div>').join('') + '</div></div>';
+  const btns = (key, opts) => opts.map(([v, t]) => '<button data-k="' + key + '" data-v="' + v + '">' + t + '</button>').join('');
+  doc.body.innerHTML = '<div id="mini">'
+    + '<div class="mtop"><span class="mstate"></span><span class="mlock">LOCKED</span><span class="msq"></span><button class="mgear" title="Change how this window looks">SET</button></div>'
+    + '<div class="mbar"><div class="mfill"></div></div>'
+    + '<div class="mhands">' + handHtml('left') + handHtml('right') + '</div>'
+    + '<div class="mset">'
+    + '<label>SIZE</label>' + btns('size', [['s', 'S'], ['m', 'M'], ['l', 'L']])
+    + '<label>LAYOUT</label>' + btns('layout', [['side', 'Side by side'], ['stack', 'Stacked']])
+    + '<label>ALL ROWS</label>' + btns('rows', [['true', 'On'], ['false', 'Off']])
+    + '<label>PRESSURE BAR</label>' + btns('bar', [['true', 'On'], ['false', 'Off']])
+    + '</div></div>';
+  const root = doc.getElementById('mini');
+  mini = {
+    root,
+    state: root.querySelector('.mstate'),
+    sq: root.querySelector('.msq'),
+    fill: root.querySelector('.mfill'),
+    hands: {
+      left: { el: root.querySelector('.mhand.left'), keys: [...root.querySelectorAll('.mhand.left .mkey')], rows: [...root.querySelectorAll('.mhand.left .mrow')] },
+      right: { el: root.querySelector('.mhand.right'), keys: [...root.querySelectorAll('.mhand.right .mkey')], rows: [...root.querySelectorAll('.mhand.right .mrow')] },
+    },
+    setBtns: [...root.querySelectorAll('.mset button')],
+  };
+  root.querySelector('.mgear').onclick = () => root.classList.toggle('setting');
+  mini.setBtns.forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.k;
+      easy[k] = (k === 'rows' || k === 'bar') ? b.dataset.v === 'true' : b.dataset.v;
+      saveEasy();
+      showEasySettings();
+      // fit the window to the new size or layout
+      if (k === 'size' || k === 'layout' || k === 'rows') {
+        const [w, h] = easyWindowSize();
+        try { miniWin.resizeTo(w, h + (miniWin.outerHeight - miniWin.innerHeight)); } catch (e) {}
+      }
+      drawMini();
+    };
+  });
+  showEasySettings();
+}
+
+function showEasySettings() {
+  if (!mini) return;
+  const r = mini.root;
+  r.classList.toggle('s', easy.size === 's');
+  r.classList.toggle('m', easy.size === 'm');
+  r.classList.toggle('l', easy.size === 'l');
+  r.classList.toggle('stack', easy.layout === 'stack');
+  r.classList.toggle('norows', !easy.rows);
+  r.classList.toggle('nobar', !easy.bar);
+  mini.setBtns.forEach((b) => b.classList.toggle('pick', String(easy[b.dataset.k]) === b.dataset.v));
+}
+
+function drawMini() {
+  if (!mini || !miniWin || miniWin.closed) return;
+  const touched = String(board.touchedNow || '');
+  let mainRow = 0, mainNums = true;
+  ['left', 'right'].forEach((side) => {
+    const from = onePad ? 'left' : side;
+    const row = Number(board[from + 'Row']) || 0;
+    const lists = side === 'left'
+      ? [board.numbersleft, board.upperleft, board.middleleft, board.lowerleft]
+      : [board.numbersright, board.upperright, board.middleright, board.lowerright];
+    const pins = side === 'left' ? board.leftpins : board.rightpins;
+    const hasNumbers = Array.isArray(lists[0]);
+    if (side === 'left') { mainRow = row; mainNums = hasNumbers; }
+    const h = mini.hands[side];
+    h.el.className = 'mhand ' + side + ' r' + row + (hasNumbers ? ' nums' : '');
+    h.keys.forEach((k, i) => {
+      const label = lists[row] ? keyLabel(lists[row][i]) : '–';
+      k.textContent = label;
+      k.classList.toggle('word', label.length > 1);
+      k.classList.toggle('on', touched[(pins[i] ?? 0) - 1] === '1');
+    });
+    h.rows.forEach((line, r) => {
+      line.classList.toggle('none', !lists[r]);
+      const cells = line.querySelectorAll('span');
+      (lists[r] || []).forEach((ch, i) => { cells[i].textContent = keyLabel(ch); });
+    });
+  });
+  const squeeze = Number(board.leftSqueeze) || 0;
+  mini.root.className = mini.root.className.replace(/\b(r0n|r1|r2|r3|locked)\b/g, '').trim()
+    + ' ' + (mainRow === 0 ? (mainNums ? 'r0n' : '') : 'r' + mainRow) + (board.locked === true ? ' locked' : '');
+  mini.state.textContent = (mainRow === 0 && !mainNums) ? 'LIFTED · NOTHING' : ROW_WORDS[mainRow];
+  mini.sq.textContent = squeeze;
+  const max = Math.max(12000, board.hardLine * 1.2);
+  mini.fill.style.width = Math.min(100, (squeeze / max) * 100) + '%';
+}
+
+async function openEasy() {
+  if (miniWin && !miniWin.closed) { miniWin.close(); return; }
+  if (!('documentPictureInPicture' in window)) {
+    setStatus('Easy viewing needs Chrome or Edge (version 116 or newer).', 'bad');
+    return;
+  }
+  const [width, height] = easyWindowSize();
+  try {
+    miniWin = await documentPictureInPicture.requestWindow({ width, height });
+  } catch (e) {
+    setStatus('Could not open Easy viewing: ' + (e.message || e), 'bad');
+    return;
+  }
+  buildMini(miniWin.document);
+  document.getElementById('easyBtn').textContent = 'Close easy viewing';
+  if (port) startTimers();   // keep reading the board fast while this tab is hidden
+  drawMini();
+  miniWin.addEventListener('pagehide', () => {
+    miniWin = null; mini = null;
+    document.getElementById('easyBtn').textContent = 'Easy viewing';
+    if (port) startTimers();
+  });
+}
+document.getElementById('easyBtn').onclick = openEasy;
 
 // ============================================================
 // DEMO: add ?demo to the address to see it move without a board
