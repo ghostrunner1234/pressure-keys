@@ -318,7 +318,16 @@ function drawHand(side) {
   });
 }
 
+// LOCKED = hold the picture still: remember the row and pressure at the moment
+// the lock turned on, and keep showing those until it turns off.
+let frozenView = null;
 function draw() {
+  if (board.locked === true) {
+    if (!frozenView) frozenView = { leftRow: board.leftRow, rightRow: board.rightRow, leftSqueeze: board.leftSqueeze, rightSqueeze: board.rightSqueeze };
+    Object.assign(board, frozenView);
+  } else {
+    frozenView = null;
+  }
   document.body.classList.toggle('locked', board.locked === true);
   drawHand('left'); drawHand('right');
   drawMini();
